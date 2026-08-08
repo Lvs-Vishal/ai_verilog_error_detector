@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Verilog Error Detector</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+
+<div class="grid-backdrop" aria-hidden="true"></div>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path d="M3 9h4v6H3zM17 9h4v6h-4zM9 3h6v4H9zM9 17h6v4H9zM9 9h6v6H9z" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+      </span>
+      <div class="brand-text">
+        <span class="brand-title">AI Verilog Error Detector</span>
+        <span class="brand-sub">RTL static analysis + ML classification bench</span>
+      </div>
+    </div>
+    <div class="topbar-status" id="model-status">
+      <span class="dot" id="model-status-dot"></span>
+      <span id="model-status-text">Checking model&hellip;</span>
+    </div>
+  </div>
+</header>
+
+<main>
+
+  <!-- ============== HERO / UPLOAD ============== -->
+  <section class="hero" id="upload-section">
+    <p class="eyebrow">module &rarr; AST &rarr; features &rarr; verification &rarr; prediction</p>
+    <h1>Drop in a design.<br>Get a diagnosis.</h1>
+    <p class="hero-copy">Upload a <code>.v</code> file and this bench runs it through the same pipeline as the
+      command-line tool &mdash; PyVerilog parsing, gate/signal/complexity feature extraction, rule-based
+      verification, and the trained Random Forest classifier &mdash; then lays out every reading on one panel.</p>
+
+    <form id="upload-form">
+      <label class="dropzone" id="dropzone" for="file-input">
+        <input type="file" id="file-input" name="verilog_file" accept=".v" hidden>
+        <svg class="dropzone-icon" viewBox="0 0 48 48" width="34" height="34" aria-hidden="true">
+          <path d="M24 6v24M24 6l-9 9M24 6l9 9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M8 32v6a2 2 0 0 0 2 2h28a2 2 0 0 0 2-2v-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+        </svg>
+        <span class="dropzone-title" id="dropzone-title">Drag a .v file here, or click to browse</span>
+        <span class="dropzone-sub" id="dropzone-sub">Verilog source only &middot; 2&nbsp;MB max</span>
+      </label>
+
+      <button type="submit" class="analyze-btn" id="analyze-btn" disabled>
+        <span id="analyze-btn-label">Select a file first</span>
+      </button>
+    </form>
+
+    <div class="samples">
+      <span class="samples-label">Or try a bundled sample —</span>
+      <div class="sample-chips" id="sample-chips">
+        {% for s in samples %}
+        <button class="chip" type="button" data-path="{{ s.path }}">{{ s.label }}</button>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+
+  <!-- ============== SCANNER (loading state) ============== -->
+  <section class="scanner" id="scanner" hidden>
+    <div class="scanner-trace"><div class="scanner-beam"></div></div>
+    <p id="scanner-text">Parsing source&hellip;</p>
+  </section>
+
+  <!-- ============== ERROR BANNER ============== -->
+  <div class="error-banner" id="error-banner" hidden></div>
+
+  <!-- ============== RESULTS ============== -->
+  <section class="results" id="results" hidden>
+
+    <div class="results-head">
+      <div>
+        <p class="eyebrow">analysis result</p>
+        <h2 id="result-filename">&mdash;</h2>
+      </div>
+      <button class="reset-btn" id="reset-btn" type="button">Analyze another file</button>
+    </div>
+
+    <!-- LED status strip -->
+    <div class="led-panel" id="led-panel" role="group" aria-label="Verification check results">
+      <div class="led-cell" data-check="syntax">
+        <span class="led" id="led-syntax"></span>
+        <span class="led-label">Syntax</span>
+      </div>
+      <div class="led-cell" data-check="connection">
+        <span class="led" id="led-connection"></span>
+        <span class="led-label">Connection</span>
+      </div>
+      <div class="led-cell" data-check="logic">
+        <span class="led" id="led-logic"></span>
+        <span class="led-label">Logic</span>
+      </div>
+      <div class="led-cell" data-check="latch">
+        <span class="led" id="led-latch"></span>
+        <span class="led-label">Latch</span>
+      </div>
+      <div class="led-cell" data-check="loop">
+        <span class="led" id="led-loop"></span>
+        <span class="led-label">Loop</span>
+      </div>
+    </div>
+
+    <div class="panel-grid">
+
+      <!-- Prediction -->
+      <div class="panel prediction-panel">
+        <h3>AI Prediction</h3>
+        <div class="prediction-badge" id="prediction-badge">
+          <span id="prediction-text">&mdash;</span>
+        </div>
+        <div class="confidence-list" id="confidence-list"></div>
+        <p class="model-note" id="model-note" hidden></p>
+      </div>
+
+      <!-- Verification detail -->
+      <div class="panel">
+        <h3>Verification Detail</h3>
+        <div id="verification-detail" class="verification-detail"></div>
+      </div>
+
+      <!-- Module / signals -->
+      <div class="panel">
+        <h3>Module &amp; Signals</h3>
+        <table class="readout" id="module-table"></table>
+      </div>
+
+      <!-- Gate counts -->
+      <div class="panel">
+        <h3>Gate-Level Counts</h3>
+        <table class="readout" id="gate-table"></table>
+      </div>
+
+      <!-- Complexity -->
+      <div class="panel">
+        <h3>RTL Complexity</h3>
+        <table class="readout" id="complexity-table"></table>
+      </div>
+
+    </div>
+
+    <p class="disclaimer">
+      This is an AI-assisted read, not a proof of correctness. Structural features can look normal on a
+      logically wrong design, and the classifier was trained on a small (174-sample) dataset &mdash; treat a
+      prediction as a lead to check, and confirm anything that matters with simulation.
+    </p>
+
+  </section>
+
+</main>
+
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

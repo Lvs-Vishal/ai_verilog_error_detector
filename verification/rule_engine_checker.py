@@ -15,7 +15,7 @@ from verification.logic_checker import LogicChecker
 from verification.latch_checker import LatchChecker
 from verification.loop_checker import LoopChecker
 
-from parser.paraser import VerilogParser
+from parser.parser import Parser
 
 
 class RuleEngine:
@@ -55,9 +55,9 @@ class RuleEngine:
         # Parse AST
         # ----------------------------------------------
 
-        parser = VerilogParser(verilog_file)
+        parser = Parser()
 
-        ast = parser.parse()
+        ast = parser.parse_file(verilog_file)
 
         # ----------------------------------------------
         # Connection
