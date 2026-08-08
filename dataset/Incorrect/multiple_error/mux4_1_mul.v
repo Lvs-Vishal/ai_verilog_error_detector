@@ -1,0 +1,12 @@
+module mux4x1(
+    input [3:0] d,
+    input [1:0] sel,
+    output y
+);
+
+assign y = (sel == 2'b00) ? data[0] :
+           (sel == 2'b01) ? d[1] :
+           (sel == 2'b10) ? d[3] :
+                            d[2];
+
+endmodule

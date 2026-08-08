@@ -1,0 +1,17 @@
+module T_ff (
+    input  clk,
+    input  rst,
+    input  T,
+    output reg q
+);
+
+always @(posedge clk or posedge rst) begin
+    if (rst)
+        q <= 1'b0;
+    else if (T)
+        q <= ~q;
+    else
+        q <= q;
+end
+
+endmodule
