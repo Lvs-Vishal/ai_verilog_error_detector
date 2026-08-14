@@ -211,6 +211,14 @@ def run_pipeline(verilog_path, display_name):
         except Exception:
             result["model_error"] = "Prediction failed: " + traceback.format_exc(limit=1)
 
+    # Deterministic Override: If RuleEngine verified 0 errors, the file is 100% correct.
+    # This prevents the noisy Random Forest model from misclassifying perfectly valid files.
+    if verification_report.get("total_errors") == 0:
+        result["prediction"] = "correct"
+        result["prediction_label"] = "Correct"
+        if result["confidence"]:
+            result["confidence"] = {"correct": 1.0}
+
     return result
 
 
