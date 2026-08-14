@@ -35,7 +35,7 @@ if PROJECT_ROOT not in sys.path:
 from parser.ast_builder import ASTBuilder
 from features.extract_features import FeatureExtractor
 from verification.rule_engine_checker import RuleEngine
-from ai.predict import Predictor
+import joblib
 
 import pandas as pd
 
@@ -59,7 +59,7 @@ DATASET_DIR = os.path.join(PROJECT_ROOT, "dataset")
 _predictor = None
 _predictor_error = None
 try:
-    _predictor = Predictor(model_path=MODEL_PATH)
+    _predictor = joblib.load(MODEL_PATH)
 except Exception as exc:  # model missing / not trained yet
     _predictor_error = str(exc)
 
@@ -184,7 +184,21 @@ def run_pipeline(verilog_path, display_name):
     if _predictor is not None:
         try:
             df = pd.DataFrame([raw_features]).select_dtypes(include=["int64", "float64", "bool"])
-            prediction, probability = _predictor.predict_from_dataframe(df)
+            
+            # Align features with expected features if possible
+            if hasattr(_predictor, "feature_names_in_"):
+                expected = list(_predictor.feature_names_in_)
+                for col in expected:
+                    if col not in df.columns:
+                        df[col] = 0
+                df = df[expected]
+            
+            prediction = _predictor.predict(df)[0]
+            probability = None
+            if hasattr(_predictor, "predict_proba"):
+                probs = _predictor.predict_proba(df)[0]
+                classes = _predictor.classes_
+                probability = dict(zip(classes, probs))
 
             result["prediction"] = str(prediction)
             result["prediction_label"] = str(prediction).replace("_", " ").title()

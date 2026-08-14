@@ -1,170 +1,309 @@
 """
-=========================================================
 predict.py
-
-Prediction Module
-AI Verilog Error Detector
-
-Author : Mani
-Project : AI Verilog Error Detector
-=========================================================
+AI Verilog Error Detector - Prediction Module
 """
 
 import os
+import sys
+import traceback
+import joblib
 import pandas as pd
 
-from ai.classifier import VerilogClassifier
+from parser.ast_builder import ASTBuilder
+from features.extract_features import FeatureExtractor
 
 
-class Predictor:
+MODEL_PATH = os.path.join(
+    os.path.dirname(__file__),
+    "model.pkl"
+)
 
-    def __init__(self,
-                 model_path="ai/model.pkl"):
 
-        self.classifier = VerilogClassifier(model_path)
+class VerilogPredictor:
 
-        self.classifier.load_model()
+    def __init__(self, model_path=MODEL_PATH):
 
-    # -----------------------------------------------------
+        self.model_path = model_path
 
-    def predict_from_dataframe(self, dataframe):
-
-        """
-        Predict from pandas DataFrame
-        """
-
-        prediction = self.classifier.predict(dataframe)
-
-        probability = self.classifier.predict_probability(dataframe)
-
-        return prediction, probability
-
-    # -----------------------------------------------------
-
-    def predict_from_csv(self, csv_file):
-
-        """
-        Predict from CSV file
-        """
-
-        if not os.path.exists(csv_file):
-
+        if not os.path.exists(self.model_path):
             raise FileNotFoundError(
-
-                f"CSV file not found : {csv_file}"
-
+                f"Model not found: {self.model_path}"
             )
 
-        df = pd.read_csv(csv_file)
+        self.model = joblib.load(self.model_path)
 
-        # Remove label column if present
-
-        if "label" in df.columns:
-
-            df = df.drop(columns=["label"])
-
-        # Remove non-numeric columns
-
-        df = df.select_dtypes(
-
-            include=["int64", "float64", "bool"]
-
-        )
-
-        prediction = self.classifier.predict(df)
-
-        probability = self.classifier.predict_probability(df)
-
-        return prediction, probability
+        print(f"\nModel loaded from : {self.model_path}")
 
     # -----------------------------------------------------
 
-    def print_prediction(self,
-                         prediction,
-                         probability=None):
+    def validate_file(self, verilog_file):
 
-        print("\n===================================")
+        if not os.path.exists(verilog_file):
+            raise FileNotFoundError(
+                f"Verilog file not found:\n{verilog_file}"
+            )
 
-        print("Prediction Result")
-
-        print("===================================\n")
-
-        print(f"Detected Error : {prediction}")
-
-        if probability is not None:
-
-            print("\nConfidence")
-
-            print("----------------------")
-
-            for key, value in probability.items():
-
-                print(f"{key:25}: {value*100:.2f}%")
+        if not verilog_file.lower().endswith(
+            (".v", ".sv", ".vh")
+        ):
+            raise ValueError(
+                "Input file must be a Verilog/SystemVerilog file."
+            )
 
     # -----------------------------------------------------
 
-    def predict(self, feature_source):
+    def parse_file(self, verilog_file):
 
-        """
-        Automatically detect whether the input
-        is a CSV file or DataFrame.
-        """
-
-        if isinstance(feature_source, str):
-
-            prediction, probability = self.predict_from_csv(
-
-                feature_source
-
-            )
-
-        elif isinstance(feature_source, pd.DataFrame):
-
-            prediction, probability = self.predict_from_dataframe(
-
-                feature_source
-
-            )
-
-        else:
-
-            raise TypeError(
-
-                "Input must be CSV path or pandas DataFrame."
-
-            )
-
-        self.print_prediction(
-
-            prediction,
-
-            probability
-
+        print(
+            f"\nReading Verilog file : {verilog_file}"
         )
 
-        return prediction
+        builder = ASTBuilder()
+
+        ast = builder.build(verilog_file)
+
+        if ast is None:
+            raise ValueError(
+                "AST generation failed."
+            )
+
+        print("AST generated successfully.")
+
+        return ast
+
+    # -----------------------------------------------------
+
+    def extract_features(self, ast):
+
+        print("\nExtracting features...")
+
+        extractor = FeatureExtractor()
+
+        features = extractor.extract(ast)
+
+        if not features:
+            raise ValueError(
+                "No features were extracted from the Verilog file."
+            )
+
+        print(
+            f"Features extracted : {len(features)}"
+        )
+
+        return features
+
+    # -----------------------------------------------------
+
+    def prepare_dataframe(self, features):
+
+        dataframe = pd.DataFrame([features])
+
+        print(
+            f"Prediction feature count : "
+            f"{len(dataframe.columns)}"
+        )
+
+        # -------------------------------------------------
+        # Get feature names expected by the trained model
+        # -------------------------------------------------
+
+        expected_features = None
+
+        if hasattr(self.model, "feature_names_in_"):
+
+            expected_features = list(
+                self.model.feature_names_in_
+            )
+
+        # -------------------------------------------------
+        # Align prediction features with training features
+        # -------------------------------------------------
+
+        if expected_features is not None:
+
+            for column in expected_features:
+
+                if column not in dataframe.columns:
+
+                    dataframe[column] = 0
+
+            dataframe = dataframe[
+                expected_features
+            ]
+
+        return dataframe
+
+    # -----------------------------------------------------
+
+    def predict(self, verilog_file):
+
+        self.validate_file(verilog_file)
+
+        try:
+
+            # ---------------------------------------------
+            # Parse
+            # ---------------------------------------------
+
+            ast = self.parse_file(
+                verilog_file
+            )
+
+            # ---------------------------------------------
+            # Feature extraction
+            # ---------------------------------------------
+
+            features = self.extract_features(
+                ast
+            )
+
+            # ---------------------------------------------
+            # Show features for debugging
+            # ---------------------------------------------
+
+            print("\nExtracted Features:")
+
+            for name, value in features.items():
+
+                print(
+                    f"{name:30} : {value}"
+                )
+
+            # ---------------------------------------------
+            # Convert to DataFrame
+            # ---------------------------------------------
+
+            dataframe = self.prepare_dataframe(
+                features
+            )
+
+            print(
+                "\nFeatures sent to AI model."
+            )
+
+            # ---------------------------------------------
+            # Prediction
+            # ---------------------------------------------
+
+            prediction = self.model.predict(
+                dataframe
+            )[0]
+
+            # ---------------------------------------------
+            # Probability
+            # ---------------------------------------------
+
+            probabilities = None
+
+            if hasattr(
+                self.model,
+                "predict_proba"
+            ):
+
+                probabilities = (
+                    self.model.predict_proba(
+                        dataframe
+                    )[0]
+                )
+
+            # ---------------------------------------------
+            # Display result
+            # ---------------------------------------------
+
+            print("\n")
+            print("=" * 50)
+            print(
+                "       AI VERILOG ERROR DETECTOR"
+            )
+            print("=" * 50)
+
+            print(
+                f"\nInput File : {verilog_file}"
+            )
+
+            print(
+                f"\nDetected Error : {prediction}"
+            )
+
+            # ---------------------------------------------
+            # Confidence
+            # ---------------------------------------------
+
+            if probabilities is not None:
+
+                print("\nConfidence\n")
+
+                classes = self.model.classes_
+
+                probability_pairs = list(
+                    zip(
+                        classes,
+                        probabilities
+                    )
+                )
+
+                probability_pairs.sort(
+                    key=lambda x: x[1],
+                    reverse=True
+                )
+
+                for label, probability in probability_pairs:
+
+                    print(
+                        f"{str(label):25} : "
+                        f"{probability * 100:.2f}%"
+                    )
+
+            print("\n" + "=" * 50)
+
+            return prediction
+
+        except Exception:
+
+            print("\nERROR")
+            traceback.print_exc()
+
+            return None
+
+
+# =========================================================
+# Command Line Interface
+# =========================================================
+
+def main():
+
+    if len(sys.argv) < 2:
+
+        print(
+            "\nUsage:"
+        )
+
+        print(
+            'python -m ai.predict "path_to_verilog_file.v"'
+        )
+
+        print(
+            "\nExample:"
+        )
+
+        print(
+            'python -m ai.predict '
+            '"C:\\Users\\Maran\\Desktop\\test_design.v"'
+        )
+
+        return
+
+    verilog_file = sys.argv[1]
+
+    predictor = VerilogPredictor()
+
+    predictor.predict(
+        verilog_file
+    )
 
 
 # =========================================================
 
 if __name__ == "__main__":
 
-    predictor = Predictor(
-
-        model_path="ai/model.pkl"
-
-    )
-
-    try:
-
-        predictor.predict(
-
-            "dataset/features.csv"
-
-        )
-
-    except Exception as error:
-
-        print("\nERROR")
-
-        print(error)
+    main()

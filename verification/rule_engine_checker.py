@@ -14,7 +14,6 @@ from verification.connection_checker import ConnectionChecker
 from verification.logic_checker import LogicChecker
 from verification.latch_checker import LatchChecker
 from verification.loop_checker import LoopChecker
-
 from parser.parser import Parser
 
 
